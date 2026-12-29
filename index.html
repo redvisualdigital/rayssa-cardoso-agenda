@@ -1022,6 +1022,7 @@ function formConcluir(a){
 }
 /* ---------- avisos da secretária ---------- */
 function textoAviso(a){ const n = String(a.nome||"Cliente").split(" ")[0]; const sv = nomeMsg(a.servico||""); const q = (a.data ? fmtCurto(a.data) : "")+(a.hora ? " às "+a.hora : "");
+  if (a.tipo === "ficha") return n+" preencheu a anamnese";
   if (a.tipo === "agendou") return ""+n+" agendou "+sv+" pelo site, "+q;
   if (a.tipo === "cancelou") return ""+n+" desmarcou "+sv+" ("+q+") pelo WhatsApp. O horário foi liberado";
   if (a.tipo === "conflito") return ""+n+" tentou agendar "+sv+" "+q+", mas o horário já estava ocupado";
@@ -1030,10 +1031,11 @@ function textoAviso(a){ const n = String(a.nome||"Cliente").split(" ")[0]; const
 function painelAvisos(){ const ls = S.avisos || []; if (!ls.length) return "";
   return '<div class="avbox"><div class="row"><b class="grow">Avisos</b>'+(ls.length>1?'<button class="btn-sm btn-ghost" data-avtodos>Limpar todos</button>':'')+'</div>'+
     ls.slice(0,8).map(a => '<div class="avit"><div class="grow">'+esc(textoAviso(a))+(a.tipo==="conflito"?'<small>Chame ela pra escolher outro horário.</small>':'')+(a.tipo==="respondeu"?'<small>Confira a conversa. Se ela responder sim ou não, a agenda confirma ou libera sozinha.</small>':'')+'</div>'+
-      (a.agId && a.tipo !== "cancelou" ? '<button class="btn-sm" data-avver="'+esc(a.id)+'">Ver</button>' : '')+(a.tipo === "respondeu" && a.telefone ? waBtn(a.telefone, "", "Conversa", "btn-sm") : '')+(a.tipo === "conflito" && a.telefone ? waBtn(a.telefone, "Oii "+String(a.nome||"").split(" ")[0]+", o horário que você escolheu acabou de ser reservado. Qual outro dia e horário ficam bons pra você? 💗", "Chamar", "btn-sm") : '')+'<button class="btn-sm btn-ghost" data-avok="'+esc(a.id)+'" aria-label="Apagar aviso">Ok</button></div>').join("")+'</div>'; }
+      (a.tipo === "ficha" ? '<button class="btn-sm" data-avficha="'+esc(a.id)+'">Ver ficha</button>' : '')+(a.agId && a.tipo !== "cancelou" ? '<button class="btn-sm" data-avver="'+esc(a.id)+'">Ver</button>' : '')+(a.tipo === "respondeu" && a.telefone ? waBtn(a.telefone, "", "Conversa", "btn-sm") : '')+(a.tipo === "conflito" && a.telefone ? waBtn(a.telefone, "Oii "+String(a.nome||"").split(" ")[0]+", o horário que você escolheu acabou de ser reservado. Qual outro dia e horário ficam bons pra você? 💗", "Chamar", "btn-sm") : '')+'<button class="btn-sm btn-ghost" data-avok="'+esc(a.id)+'" aria-label="Apagar aviso">Ok</button></div>').join("")+'</div>'; }
 function bindAvisos(v){
   v.querySelectorAll("[data-avok]").forEach(b => b.onclick = () => run(()=>col("avisos").doc(b.dataset.avok).delete()));
   v.querySelectorAll("[data-avver]").forEach(b => b.onclick = () => { const a = S.avisos.find(x => x.id === b.dataset.avver); if (!a) return; S.tab = "agenda"; S.dia = a.data; S.mes = a.data.slice(0,7); document.querySelectorAll("nav.tabs button").forEach(t => t.setAttribute("aria-current", t.dataset.tab === "agenda" ? "page" : "false")); render(); run(()=>col("avisos").doc(a.id).delete()); });
+  v.querySelectorAll("[data-avficha]").forEach(b => b.onclick = () => { const a = S.avisos.find(x => x.id === b.dataset.avficha); if (!a) return; fichaCliente(a.clienteId); run(()=>col("avisos").doc(a.id).delete()); });
   const t = v.querySelector("[data-avtodos]"); if (t) t.onclick = () => run(async () => { const b = S.db.batch(); S.avisos.forEach(a => b.delete(col("avisos").doc(a.id))); await b.commit(); }, "Avisos limpos");
 }
 /* ---------- depois de concluir: agendar o próximo agora ou a secretária chama a cliente em 15 dias ---------- */
@@ -1140,19 +1142,7 @@ function formCliente(c){
 /* ---------- anamnese ---------- */
 /* perguntas por tipo de profissional (cliente.js → anamnese: "cilios" ou "brow") */
 const ANAM_SETS = {
-  depilacao: { alerta: ["alergias","gestante","medicamentos","acidos","diabetes","pele","reacao"], perguntas: [
-    ["nascimento","Data de nascimento","data"],
-    ["alergias","Tem alergia? (cera, mel, própolis, cosméticos, látex, medicamentos) Quais?","texto"],
-    ["gestante","Está grávida ou amamentando?","simnao"],
-    ["medicamentos","Usa algum medicamento ou faz tratamento? (ex.: isotretinoína, anticoagulante, antibiótico)","texto"],
-    ["acidos","Usa ácidos ou fez peeling na região recentemente? Quando?","texto"],
-    ["diabetes","Tem diabetes ou dificuldade de cicatrização?","simnao"],
-    ["varizes","Tem varizes nas pernas?","simnao"],
-    ["pele","Tem ferida, foliculite, pelo encravado, mancha ou outra alteração na pele da região?","texto"],
-    ["reacao","Já teve reação depois da depilação? (ardência, vermelhidão, bolinhas)","texto"],
-    ["antes","Qual método usa hoje e quando foi a última vez? (lâmina, cera, laser)","texto"],
-    ["sol","Tomou sol nos últimos dias ou vai tomar?","simnao"],
-    ["obs","Outras observações","texto"] ] },
+  depilacao: { alerta: ["bronzeada", "acido", "doencapele", "manchas", "foliculite", "encravados", "alergias", "medicamentos", "roacutan", "hormonal", "anabolizantes", "cirurgia", "diabetes", "varizes", "trombose", "cardiaca", "marcapasso", "protese", "epilepsia", "cancer", "gestante", "parto"], resumido: true, perguntas: [["nascimento", "Data de nascimento", "data", ""], ["ocupacao", "Ocupação", "texto", ""], ["bairro", "Bairro", "texto", ""], ["emergencia", "Contato de emergência", "texto", ""], ["instagram", "Instagram", "texto", ""], ["jafez", "Já fez epilação? (Em qual área)", "texto", ""], ["sabonete", "Qual sabonete usa na área a ser epilada?", "texto", ""], ["desodorante", "Qual desodorante usa?", "texto", ""], ["cremes", "Usa cremes ou loções na área a ser epilada? (Qual)", "texto", ""], ["roupas", "Usa muitas roupas fechadas ou justas?", "simnao", ""], ["agua", "Bebe água com frequência? (Quantos litros por dia, em média)", "texto", ""], ["bronzeada", "Está com a pele bronzeada?", "simnao", "Pele bronzeada"], ["acido", "Faz tratamento com ácido?", "simnao", "Tratamento com ácido"], ["doencapele", "Tem alguma doença que afete a pele? (Qual)", "texto", "Doença de pele"], ["manchas", "Tem tendência a manchas?", "simnao", "Tendência a manchas"], ["foliculite", "Já teve foliculite?", "simnao", "Foliculite"], ["encravados", "Tem pelos encravados?", "simnao", "Pelos encravados"], ["alergias", "Tem algum tipo de alergia? (Qual)", "texto", "Alergia"], ["medicamentos", "Usa algum medicamento? (Qual)", "texto", "Medicamento"], ["roacutan", "Usou Roacutan nos últimos 3 meses?", "simnao", "Roacutan"], ["hormonal", "Faz tratamento hormonal?", "simnao", "Tratamento hormonal"], ["anabolizantes", "Usa anabolizantes?", "simnao", "Anabolizantes"], ["cirurgia", "Fez alguma cirurgia nos últimos 6 meses? (Qual)", "texto", "Cirurgia recente"], ["diabetes", "Tem diabetes?", "simnao", "Diabetes"], ["varizes", "Tem varizes?", "simnao", "Varizes"], ["trombose", "Tem ou já teve trombose?", "simnao", "Trombose"], ["cardiaca", "Tem alguma alteração cardíaca?", "simnao", "Alteração cardíaca"], ["marcapasso", "Usa marcapasso?", "simnao", "Marcapasso"], ["protese", "Tem prótese de metal no corpo ou no rosto?", "simnao", "Prótese de metal"], ["epilepsia", "Tem epilepsia?", "simnao", "Epilepsia"], ["cancer", "Tem câncer ou faz tratamento?", "simnao", "Câncer ou tratamento"], ["gestante", "Está grávida? (De quantas semanas)", "texto", "Gestante"], ["parto", "Teve parto normal ou cesárea nos últimos 6 meses?", "simnao", "Parto recente"], ["anticoncepcional", "Usa anticoncepcional?", "simnao", ""], ["diu", "Usa DIU? (Qual)", "texto", ""], ["absorvente", "Usou absorvente na última semana?", "simnao", ""], ["protetor", "Usa protetor diário?", "simnao", ""], ["obs", "Quer contar mais alguma coisa?", "texto", ""], ["imagens", "Autoriza a Rayssa a usar imagens do procedimento nas redes sociais dela?", "simnao", ""], ["fototipo", "Fototipo", ["1", "2", "3", "4", "5", "6"], ""], ["notas", "Observações profissionais", "texto", ""]] },
   cilios: { alerta: ["alergias","medicamentos","olhos","pele"], perguntas: [
     ["nascimento","Data de nascimento","data"],
     ["alergias","Tem alergia? (cola, cosméticos, henna, esmalte, látex, medicamentos) Quais?","texto"],
@@ -1185,20 +1175,62 @@ const ANAM = ANAM_SET.perguntas;
 const ALERTA_ANAM = ANAM_SET.alerta;
 function resumoAnamnese(c){ const a = c.anamnese; if (!a) return '<p class="note">Ainda não preenchida.</p>';
   const atn = ALERTA_ANAM.filter(k => a[k] && !/^(n[aã]o|nada|nenhum[a]?|-|—)$/i.test(String(a[k]).trim()));
-  const linhas = ANAM.filter(([k]) => a[k] != null && String(a[k]).trim() !== "").map(([k,l]) => '<div class="line"><div class="grow"><small>'+esc(l.replace(/\?.*$/,"?"))+'</small><b style="font-weight:500">'+esc(k==="nascimento"?fmtCurto(a[k])+"/"+a[k].slice(0,4):String(a[k]))+'</b></div></div>').join("");
-  return (atn.length ? '<div class="banner" style="margin-bottom:8px">⚠️ Atenção: '+esc(atn.map(k => ANAM.find(x=>x[0]===k)[1].split("?")[0]).join(" · "))+'</div>' : '')+'<div class="card" style="padding:4px 12px">'+linhas+'</div><p class="note">Preenchida em '+esc(fmtCurto(a.preenchidoEm||""))+'.</p>'; }
+  const linha = ks => ANAM.filter(([k]) => ks(k) && a[k] != null && String(a[k]).trim() !== "").map(([k,l]) => '<div class="line"><div class="grow"><small>'+esc(l.replace(/\?.*$/,"?"))+'</small><b style="font-weight:500">'+esc(k==="nascimento"?fmtCurto(a[k])+"/"+a[k].slice(0,4):String(a[k]))+'</b></div></div>').join("");
+  const soNao = k => /^n[aã]o$/i.test(String(a[k]||"").trim()), nNao = ANAM_SET.resumido ? ANAM.filter(([k]) => soNao(k)).length : 0;
+  const linhas = linha(k => !nNao || !soNao(k)), nao = nNao ? '<details style="margin-top:8px"><summary style="cursor:pointer;padding:8px 0">Respondeu “não” em '+nNao+' perguntas</summary><div class="card" style="padding:4px 12px">'+linha(soNao)+'</div></details>' : '';
+  return (atn.length ? '<div class="banner" style="margin-bottom:8px">⚠️ Atenção: '+esc(atn.map(k => (ANAM.find(x=>x[0]===k)[3] ? ANAM.find(x=>x[0]===k)[3]+(/^sim: /i.test(a[k]) ? " ("+a[k].slice(5)+")" : "") : ANAM.find(x=>x[0]===k)[1].split("?")[0])).join(" · "))+'</div>' : '')+'<div class="card" style="padding:4px 12px">'+linhas+'</div>'+nao+'<p class="note">Preenchida em '+esc(fmtCurto(a.preenchidoEm||""))+(a.origem==="cliente"?' pela própria cliente':'')+'.</p>'; }
 function formAnamnese(id){ const c = cliById(id); if (!c) return; const a = c.anamnese || {};
   modal('<h3>Anamnese · '+esc(c.nome)+'</h3><form class="form" id="fAnam">'+ANAM.map(([k,l,t]) => t==="data" ? '<label class="f">'+l+'<input type="date" data-an="'+k+'" value="'+esc(a[k]||c.nascimento||"")+'"></label>'
+      : Array.isArray(t) ? '<label class="f">'+l+'<select data-an="'+k+'"><option value="">—</option>'+t.map(o=>'<option'+(a[k]===o?' selected':'')+'>'+o+'</option>').join("")+'</select></label>'
       : t==="simnao" ? '<label class="f">'+l+'<select data-an="'+k+'"><option value="">—</option>'+["Não","Sim"].map(o=>'<option'+(a[k]===o?' selected':'')+'>'+o+'</option>').join("")+'</select></label>'
       : '<label class="f">'+l+'<textarea data-an="'+k+'" style="min-height:58px">'+esc(a[k]||"")+'</textarea></label>').join("")+
     '<label class="row chk"><input type="checkbox" id="anOk" style="width:auto"'+(a.declarou?' checked':'')+'> A cliente confirmou que as informações são verdadeiras.</label>'+
     '<div class="foot"><button type="button" id="anX">Voltar</button><button class="btn-primary">Salvar anamnese</button></div></form>', m => {
     m.querySelector("#anX").onclick = () => { closeModal(); fichaCliente(id); };
     m.querySelector("#fAnam").onsubmit = async e => { e.preventDefault(); const n = {}; m.querySelectorAll("[data-an]").forEach(x => n[x.dataset.an] = x.value.trim());
-      n.declarou = m.querySelector("#anOk").checked; n.preenchidoEm = today();
+      n.declarou = m.querySelector("#anOk").checked; n.preenchidoEm = today(); if (a.origem) n.origem = a.origem;
       const up = {anamnese: n}; if (n.nascimento) { up.nascimento = n.nascimento; up.aniv = n.nascimento.slice(5); }
       closeModal(); const ok = await run(()=>col("clientes").doc(id).update(up), "Anamnese salva"); if (ok){ const cc = cliById(id); if (cc) Object.assign(cc, up); } fichaCliente(id); };
   }); }
+/* ---------- anamnese preenchida pela própria cliente (link de uso único) ---------- */
+const FICHA_DIAS = 15;
+const fichaAberta = c => !!(c.fichaToken && c.fichaExpira && c.fichaExpira > new Date().toISOString());
+const fichaLink = tk => (CLIENTE.site||"")+"ficha/#"+tk;
+async function enviarFicha(id){
+  const c = cliById(id); if (!c) return; let tk = fichaAberta(c) ? c.fichaToken : "";
+  if (!tk){
+    tk = [...crypto.getRandomValues(new Uint8Array(20))].map(b => b.toString(16).padStart(2,"0")).join("");
+    const exp = new Date(Date.now()+FICHA_DIAS*864e5), nome = primeiroNome(c).slice(0,40);
+    const ok = await run(async () => { const b = S.db.batch(); if (c.fichaToken) b.delete(col("fichas").doc(c.fichaToken));
+      b.set(col("fichas").doc(tk), {status:"aberta", nome, expira: firebase.firestore.Timestamp.fromDate(exp)});
+      b.update(col("clientes").doc(id), {fichaToken: tk, fichaExpira: exp.toISOString()}); await b.commit(); });
+    if (!ok) return; Object.assign(c, {fichaToken: tk, fichaExpira: exp.toISOString()});
+  }
+  const link = fichaLink(tk), msg = "Oi, "+primeiroNome(c)+"! Antes do seu atendimento, preenche essa ficha rapidinha pra mim? São perguntas sobre a sua saúde e a sua pele, pra eu te atender com segurança. 🧡\n\n"+link;
+  modal('<h3>Enviar anamnese</h3><p class="note">'+esc(c.nome)+' responde pelo celular dela e as respostas entram sozinhas na ficha. O link é só dela, vale até '+esc(fmtCurto(c.fichaExpira.slice(0,10)))+' e só pode ser respondido uma vez.</p><div class="form">'+waBtn(c.telefone, msg, "Enviar no WhatsApp", " ")+'<button id="fiC">Copiar o link</button><button class="btn-ghost" id="fiX">Voltar</button></div>', m => {
+    m.querySelector("#fiX").onclick = () => { closeModal(); fichaCliente(id); };
+    m.querySelector("#fiC").onclick = async () => { try { await navigator.clipboard.writeText(link); toast("Link copiado"); } catch(e){ prompt("Copie o link:", link); } };
+  });
+}
+/* chegou resposta: passa pra ficha da cliente, registra a autorização, apaga o link e avisa */
+const fichasIndo = new Set();
+async function receberFicha(tk){
+  if (fichasIndo.has(tk)) return; fichasIndo.add(tk);
+  try {
+    const q = await col("clientes").where("fichaToken","==",tk).limit(1).get(); if (q.empty) return;
+    const rf = col("fichas").doc(tk), rc = q.docs[0].ref;
+    await S.db.runTransaction(async t => {
+      const f = await t.get(rf), d = await t.get(rc); if (!f.exists || !d.exists || f.data().status !== "respondida") return;
+      const x = f.data(), c = d.data(), r = {}; ANAM.forEach(([k]) => { const v = String((x.respostas||{})[k]||"").trim(); if (v) r[k] = v; });
+      const em = x.respondidoEm && x.respondidoEm.toDate ? x.respondidoEm.toDate() : new Date();
+      const dia = em.getFullYear()+"-"+String(em.getMonth()+1).padStart(2,"0")+"-"+String(em.getDate()).padStart(2,"0");
+      const up = {anamnese: {...(c.anamnese||{}), ...r, declarou:true, preenchidoEm:dia, origem:"cliente"}, anamAutorizacao: {em: em.toISOString(), texto: "Autorizou o uso das informações de saúde no atendimento."}, fichaToken:"", fichaExpira:""};
+      if (/^\d{4}-\d{2}-\d{2}$/.test(r.nascimento||"")) { up.nascimento = r.nascimento; up.aniv = r.nascimento.slice(5); }
+      t.update(rc, up); t.delete(rf);
+      t.set(col("avisos").doc("ficha-"+tk.slice(0,16)), {tipo:"ficha", nome:c.nome||"", clienteId:rc.id, criadoEm:new Date().toISOString()});
+    });
+  } catch(e){ console.error(e); } finally { fichasIndo.delete(tk); }
+}
 function fichaCliente(id){
   const c = cliById(id); if (!c) return;
   const ags = S.ags.filter(a=>a.clienteId===id).sort((a,b)=>(b.data+b.hora).localeCompare(a.data+a.hora));
@@ -1214,12 +1246,13 @@ function fichaCliente(id){
   modal('<h3>'+esc(c.nome)+'</h3><div class="row" style="margin-bottom:10px">'+waBtn(c.telefone, msg, "Abrir conversa", " ")+'<span class="wa-num">'+esc(c.telefone||"")+'</span></div>'+
     '<div class="kpis" style="margin-bottom:12px"><div class="kpi"><span>Atendimentos</span><b>'+ags.filter(a=>a.status==="concluido").length+'</b></div><div class="kpi"><span>Total gasto</span><b>'+brl(gasto)+'</b></div><div class="kpi"><span>Faltas</span><b>'+faltas+'</b></div></div>'+
     (c.nascimento?'<p class="note">Aniversário: '+fmtCurto(c.nascimento)+'</p>':'')+
-    (anamAtiva() ? '<div class="row" style="justify-content:space-between;align-items:center"><h2 class="sec" style="margin:14px 0 6px">Anamnese</h2><button class="btn-sm" id="fcAnam">'+(c.anamnese?'Atualizar':'Preencher')+'</button></div>'+resumoAnamnese(c) : '')+
+    (anamAtiva() ? '<div class="row" style="justify-content:space-between;align-items:center"><h2 class="sec" style="margin:14px 0 6px">Anamnese</h2><span class="row" style="gap:6px"><button class="btn-sm" id="fcFicha">'+(c.anamnese?'Pedir de novo':'Enviar pra cliente')+'</button><button class="btn-sm" id="fcAnam">'+(c.anamnese?'Atualizar':'Preencher')+'</button></span></div>'+(fichaAberta(c) ? '<p class="note">Link enviado ou copiado. Aguardando a cliente responder até '+esc(fmtCurto(c.fichaExpira.slice(0,10)))+'.</p>' : '')+resumoAnamnese(c) : '')+
     '<h2 class="sec">Observações da cliente</h2>'+(c.obs?'<div class="card" style="white-space:pre-wrap;margin-bottom:10px">'+esc(c.obs)+'</div>':'<p class="note">Nenhuma anotação ainda. Toque em “Editar dados” pra escrever alergias, preferências e o que for importante.</p>')+
     (futuros.length ? '<h2 class="sec">Próximos horários</h2><div class="hist">'+futuros.map(linhaHist).join("")+'</div>' : '')+
     '<h2 class="sec">Histórico no estúdio</h2>'+(passados.length? '<div class="hist">'+passados.map(linhaHist).join("")+'</div>' : '<p class="note">Nenhum atendimento ainda.</p>')+
     '<div class="foot"><button id="fcEd">Editar dados</button><button id="fcX">Fechar</button><button class="btn-primary" id="fcAg">Marcar horário</button></div>', m => {
     m.querySelector("#fcX").onclick = closeModal;
+    const bf = m.querySelector("#fcFicha"); if (bf) bf.onclick = () => { closeModal(); enviarFicha(id); };
     const ba = m.querySelector("#fcAnam"); if (ba) ba.onclick = () => { closeModal(); formAnamnese(id); };
     m.querySelector("#fcEd").onclick = () => formCliente(c);
     m.querySelector("#fcAg").onclick = () => { S.tab = "agenda"; render(); formAg(null, c.id); };
@@ -1443,7 +1476,7 @@ const MSGS = [["confirmacao","Confirmar horário (24h a 12h antes)"],["lembrete"
 const SEC_TIPOS = [["confirmacao", "Confirmação quando agenda"], ["lembrete", "Lembrete antes do horário"], ["conclusao", "Agradecimento e avaliação no Google, ao concluir"], ["retorno", "Retorno depois de 30 dias"], ["cancelamento", "Aviso de cancelamento"], ["aniversario", "Parabéns no aniversário, ao meio-dia"], ["cuidados", "Cuidados logo depois de concluir o atendimento"]];
 const SEC_TEXTOS = [["confirmacao", "Confirmação do agendamento"], ["lembrete", "Lembrete"], ["sim", "Resposta quando ela diz \"sim\""], ["nao", "Resposta quando ela diz \"não\""], ["conclusao", "Agradecimento ao concluir"], ["retorno", "Retorno de 30 dias"], ["cancelamento", "Cancelamento"], ["aniversario", "Aniversário"], ["cuidados", "Cuidados (logo depois de concluir)"]];
 const SEC_PADRAO = {"confirmacao": "✨ {nome}! Seu horário está confirmado!\n\n📅 *Data:* {data_extenso}\n⏰ *Horário:* {hora}\n💆‍♀️ *Procedimento:* {servico}\n💰 *Valor:* {valor}\n\n📍 *Endereço:*\n{endereco}\n\n*Pagamento via PIX:*\n🔑 Chave PIX (CNPJ):\n67183766000120\n👤 Rayssa Cardoso de Oliveira Paiva\n\nSe acontecer algum imprevisto, não fique com receio de me avisar com antecedência, combinado?\nEm caso de falta sem aviso prévio, será cobrado o valor integral do procedimento reservado.\n\nSerá um prazer cuidar de você!\nAgradeço pela confiança e preferência. Até lá! 🧡", "lembrete": "Oie {nome}, passando rapidinho para te relembrar do nosso horário. Tudo certinho, né?\n\n{data} ({dia_semana}) às {hora}\n{servico}\n\nMe responde com \"sim\" ou \"não\", por favor. Te espero no horário combinado. 🧡\n📍 {endereco}", "sim": "Combinado, {nome}! Te espero {quando} às {hora}. 🧡", "nao": "Tudo bem, {nome}! Vou liberar esse horário. Quando quiser remarcar, é só me chamar. Será um prazer te atender! 🧡", "conclusao": "{nome}, foi um verdadeiro prazer atendê-la e espero que você tenha amado o resultado da sua epilação tanto quanto eu! 🍯✨\n\nSe você ficou satisfeita com o atendimento, poderia me ajudar deixando sua avaliação no Google? ✨\n\nSua opinião faz toda a diferença para mim e ajuda meu trabalho a crescer. 🥰\n\n👉 Avalie aqui: https://share.google/8R4edgRUPSzmSFmSW\n\nE, se ainda não me segue no Instagram, clica no link abaixo pra acompanhar tudo 🎯\nhttps://www.instagram.com/rayssa_depilacao\n\nAgradeço novamente por me escolher pra cuidar de você! 💕", "retorno": "Oi {nome}, tudo bem?\n\nEstou passando para lembrar que já se passaram 30 dias desde a sua última epilação, que é o tempo ideal para o crescimento dos pelos.\n\nPosso agendar um horário para você esta semana?", "cancelamento": "Olá {nome}\n\nSeu horário foi cancelado conforme solicitado. 💛\nQuando quiser remarcar, é só me chamar para encontrarmos um novo horário.\nSerá um prazer te atender novamente!", "aniversario": "🎂💕 *{nome}, feliz aniversário, minha linda!*\n\nQue seu novo ciclo seja repleto de saúde, amor, felicidade e muitas realizações! Que Deus abençoe cada passo seu e que nunca faltem motivos para sorrir. ✨\n\nE para deixar seu mês ainda mais especial, preparei um mimo para você: 🎁\n\n💝 *Um vale-presente de 10% de desconto na sua depilação durante o mês do seu aniversário!*\n\nAproveite esse carinho e venha se cuidar, você merece! 🧡\n\nCom carinho,\nRayssa Cardoso | Epiladora", "cuidados": "Oi, {nome}! Seguem os cuidados depois da sua epilação:\n{cuidados}\n\nQualquer dúvida, é só me chamar. 🧡", "conflito": "Oi {nome}, o horário de {hora} do {quando} acabou de ser reservado por outra cliente. Qual outro dia fica bom para você? 🧡"};
-const VERSAO_APP = "28/12 · Rayssa 1"; /* aparece em Ajustes pra saber se o celular já pegou a versão nova */
+const VERSAO_APP = "29/12 · Rayssa 2"; /* aparece em Ajustes pra saber se o celular já pegou a versão nova */
 function secStatus(){ const u = S.sec?.ultimaRodada; if (!u) return '<span class="secst"><i style="background:var(--muted)"></i>Ainda não começou</span>';
   const min = Math.round((Date.now() - new Date(u).getTime())/60000); const hh = new Date(u).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
   return min <= 12 ? '<span class="secst" style="color:var(--ok)"><i style="background:var(--ok)"></i>Funcionando · conferiu a agenda às '+hh+'</span>' : '<span class="secst" style="color:var(--bad)"><i style="background:var(--bad)"></i>Parada desde '+esc(fmtCurto(new Date(u).toISOString().slice(0,10)))+' às '+hh+' · avise a RedVisual</span>'; }
@@ -1714,6 +1747,7 @@ render();
     unsub.push(db.collection("agendamentos").orderBy("data","desc").limit(1000).onSnapshot(q => { S.ags = q.docs.map(d => ({id:d.id, ...d.data()})); render(); }, fail));
     unsub.push(db.collection("caixa").orderBy("data","desc").limit(1000).onSnapshot(q => { S.caixa = q.docs.map(d => ({id:d.id, ...d.data(), valor: Number(d.data().valor)||0})); S.pronto.caixa = true; render(); }, fail));
     unsub.push(db.collection("acompanhamentos").where("feito","==",false).onSnapshot(q => { S.acomp = q.docs.map(d => ({id:d.id, ...d.data()})); render(); }, fail));
+    unsub.push(db.collection("fichas").where("status","==","respondida").onSnapshot(q => q.docs.forEach(d => receberFicha(d.id)), e => console.error(e)));
     unsub.push(db.collection("compromissos").onSnapshot(q => { S.comps = q.docs.map(d => ({id:d.id, ...d.data()})); render(); }, fail));
     /* secretária: avisos (agendou pelo site, desmarcou, horário ocupado), ajustes e chamadas de retorno */
     let avIni = true;
